@@ -99,12 +99,28 @@ There's nothing to install. It's plain JavaScript and runs entirely in the brows
    | Strict | major, minor, power chords |
    | Balanced (default) | the above, plus sus2/sus4, 6, m7, 7 |
    | Rich | the above, plus maj7, add9, m9, 9, m7♭5 |
+4b. **Build the rhythm** (`engine/rhythm.js`, explained in the app by `engine/story.js`):
+   1. **Measure the beat:** autocorrelate the lead's note starts. Each candidate beat is backed by repeats at 2× and 3× its length, so both 4/4 and 3/4 are found.
+   2. **Line up the grid:** take the circular mean of the note starts around the beat.
+   3. **Choose the feel:** straight or triplet, whichever grid the notes sit closer to, relative to random timing.
+   4. **Find the bar:** 3 or 4 beats, from which beat positions get the strongest notes. Bar 1 starts with the first note unless the accents clearly say otherwise.
+   5. **Fit the other takes:** each take's speed and start are scored on harmony and on how many note starts land together.
+   6. **Tighten:** notes are pulled part of the way to the grid ("Gentle" = 35%), never past a neighbour.
+
+   Every step is shown in the app with the actual numbers.
 5. **Sound.** Choose one:
    - **Clean instruments:** keys, pad, pluck, flute or bass synths
    - **Your own recordings, re-tuned:** each note is re-pitched and re-timed with WSOLA time-stretching plus resampling
    - **Both, blended**
 
-   A light reverb is added and the output is normalised to −1 dBFS so it never clips. You can download a WAV, a MIDI file, and a JSON report of every decision.
+   The final mix:
+   - warmer instruments that follow playing strength and register, each with a gentle tone filter
+   - the lead in front and the other parts spread left and right
+   - note-to-note loudness evened out
+   - a feedback-delay-network reverb
+   - glue compression, a soft limiter and a fade-out, peaking at −1 dBFS so it never clips
+
+   You can download a WAV, a MIDI file, and a JSON report of every decision.
 
 ### Tests
 

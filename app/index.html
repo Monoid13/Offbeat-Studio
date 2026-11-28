@@ -70,7 +70,10 @@
         <div class="field">
           <label for="opt-quant">Tighten rhythm</label>
           <select id="opt-quant">
-            <option value="0">Off</option><option value="0.5">Light</option><option value="1">Tight</option>
+            <option value="0">Off: keep the sung timing</option>
+            <option value="0.35" selected>Gentle: still feels human</option>
+            <option value="0.6">Light</option>
+            <option value="1">Tight: exactly on the beat</option>
           </select>
           <label for="opt-mode">Sound</label>
           <select id="opt-mode">
@@ -102,6 +105,8 @@
       <div class="legend" id="legend"></div>
       <h3>What the judge did</h3>
       <ul id="decisions" class="decisions"></ul>
+      <h3>How the rhythm was made <span id="rhythm-summary" class="muted-inline"></span></h3>
+      <ol id="rhythm-steps" class="steps"></ol>
       <details id="cuts">
         <summary>Notes that were shortened or left out</summary>
         <ul id="cut-list"></ul>

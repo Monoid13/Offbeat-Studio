@@ -354,7 +354,7 @@ $('#btn-merge').addEventListener('click', async () => {
 function drawResult(playhead = null) {
   const r = state.result;
   if (!r) return;
-  drawRoll($('#roll'), { notes: r.notes, ghosts: r.ghosts, colorOf, playhead, duration: state.audio?.left.length / state.audio?.sr });
+  drawRoll($('#roll'), { notes: r.notes, ghosts: r.ghosts, colorOf, playhead, grid: r.grid, duration: state.audio?.left.length / state.audio?.sr });
 }
 
 const semis = (t) => {
@@ -371,13 +371,14 @@ function showResult() {
   const kept = r.tracks.reduce((s, t) => s + t.notesOut, 0), total = r.tracks.reduce((s, t) => s + t.notesIn, 0);
   $('#stats').innerHTML = `
     <div class="stat"><b>${r.key.name}</b><span>key${r.detectedKey !== r.key.name ? ` (heard ${r.detectedKey})` : ''}</span></div>
-    <div class="stat"><b>${r.bpm ? `${r.bpm} bpm` : '—'}</b><span>tempo of the lead</span></div>
+    <div class="stat"><b>${r.bpm ? `${r.bpm} bpm` : '—'}</b><span>${r.grid ? `${r.grid.meter}/4, ${r.grid.sub === 3 ? 'triplet' : 'straight'} feel` : 'tempo of the lead'}</span></div>
     <div class="stat good"><b>${pct(r.stats.after.allowedFraction)}</b><span>of moments are good chords (was ${pct(r.stats.before.allowedFraction)})</span></div>
     <div class="stat"><b>${harmonyPct(r.stats.after.harmony)}/100</b><span>harmony score (was ${harmonyPct(r.stats.before.harmony)})</span></div>
     <div class="stat"><b>${kept}/${total}</b><span>of your notes used</span></div>`;
 
   $('#legend').innerHTML = r.tracks.map((t) => `<span><i style="background:${colorOf(t.id)}"></i>${escapeHtml(t.name)}</span>`).join('')
-    + (r.ghosts.length ? '<span><i class="cut"></i>cut to avoid a clash</span>' : '');
+    + (r.ghosts.length ? '<span><i class="cut"></i>cut to avoid a clash</span>' : '')
+    + (r.grid ? '<span>thin lines = beats, darker lines = bar starts</span>' : '');
 
   const leadShift = r.tracks[0].shift;
   $('#decisions').innerHTML = r.tracks.map((t) => {
@@ -403,6 +404,10 @@ function showResult() {
     if (parts.length === (t.role === 'lead' ? 1 : 0)) parts.push(t.role === 'lead' ? 'no changes needed' : 'fits as recorded');
     return `<li><b style="color:${colorOf(t.id)}">${escapeHtml(t.name)}</b>: ${parts.join(', ')}.</li>`;
   }).join('');
+
+  $('#rhythm-summary').textContent = r.rhythm?.summary ? `(${r.rhythm.summary})` : '';
+  $('#rhythm-steps').innerHTML = (r.rhythm?.steps ?? []).map((st) => `<li><b>${escapeHtml(st.title)}</b><p>${escapeHtml(st.text)}</p>`
+    + (st.details?.length ? `<ul>${st.details.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}</ul>` : '') + '</li>').join('');
 
   const nameOf = (id) => r.tracks.find((t) => t.id === id)?.name ?? '';
   $('#cuts').hidden = r.removed.length === 0;
@@ -444,7 +449,7 @@ $('#btn-midi').addEventListener('click', async () => {
 $('#btn-json').addEventListener('click', () => {
   const r = state.result;
   if (!r) return;
-  const report = { key: r.key.name, bpm: r.bpm, settings: r.settings, stats: r.stats, tracks: r.tracks, removed: r.removed, notes: r.notes };
+  const report = { key: r.key.name, bpm: r.bpm, grid: r.grid, rhythm: r.rhythm, settings: r.settings, stats: r.stats, tracks: r.tracks, removed: r.removed, notes: r.notes };
   download(JSON.stringify(report, null, 2), 'consonance-report.json', 'application/json');
 });
 

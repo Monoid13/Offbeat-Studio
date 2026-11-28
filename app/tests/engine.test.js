@@ -214,3 +214,36 @@ test('voice render places the re-pitched note at the target pitch', () => {
   const v = [...c.midi].filter((m) => !Number.isNaN(m)).sort((x, y) => x - y);
   assert.ok(Math.abs(v[v.length >> 1] - 64) < 0.3, `pitch ${v[v.length >> 1]}`);
 });
+
+test('rhythm: tempo, grid, feel and bar are found, and every step is explained with numbers', async () => {
+  const { analyzeRhythm } = await import('../engine/rhythm.js');
+  // 4/4 at 120 bpm: long accented note on each downbeat, quarter notes otherwise
+  const notes = [];
+  for (let bar = 0; bar < 8; bar++) for (let b = 0; b < 4; b++) {
+    notes.push({ start: 0.5 + (bar * 4 + b) * 0.5, dur: b === 0 ? 0.45 : 0.2, vel: b === 0 ? 1 : 0.6, midi: 60 });
+  }
+  const r = analyzeRhythm(notes);
+  assert.ok(Math.abs(r.bpm - 120) < 3, `bpm ${r.bpm}`);
+  assert.equal(r.meter, 4);
+  assert.equal(r.sub, 2);
+  assert.ok(Math.abs(r.barStart - 0.5) < 0.02, `bar starts ${r.barStart}`);
+  // waltz: 3/4 with accent every 3 beats, and triplet-feel pickups
+  const waltz = [];
+  for (let bar = 0; bar < 10; bar++) for (let b = 0; b < 3; b++) {
+    waltz.push({ start: 1 + (bar * 3 + b) * 0.6, dur: b === 0 ? 0.55 : 0.18, vel: b === 0 ? 1 : 0.5, midi: 60 });
+    if (b === 2) waltz.push({ start: 1 + (bar * 3 + b) * 0.6 + 0.4, dur: 0.15, vel: 0.5, midi: 62 });
+  }
+  const w = analyzeRhythm(waltz);
+  assert.equal(w.meter, 3);
+  assert.equal(w.sub, 3);
+
+  const lead = trackFrom(TWINKLE, 0);
+  const harm = trackFrom(TWINKLE_HARMONY, 1, { bpm: 75, lead: 2.0 });
+  const res = arrange([lead, harm]);
+  assert.ok(res.grid && res.grid.meter === 4);
+  const text = res.rhythm.steps.map((s) => `${s.title} ${s.text} ${(s.details ?? []).join(' ')}`).join('\n');
+  for (const must of ['100 BPM', '600 ms', 'Bar 1 starts', 'Speeds tried', 'Start positions tried', 'Tighten to the grid', 'Result']) {
+    assert.ok(text.includes(must), `explanation mentions "${must}"`);
+  }
+  assert.ok(Math.abs(res.grid.barStart - res.notes.find((n) => n.track === 0).start) < 0.1, 'bar 1 starts with the first note');
+});

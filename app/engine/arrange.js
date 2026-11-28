@@ -2,15 +2,17 @@
 
 import { transformTrack, snapToKey, quantize, enforceMonophonic, register } from './actions.js';
 import { estimateKey, keyFit, pcHistogram, parseKey, keyName, allowedTable, pcMask } from './theory.js';
-import { harmonicScore, rhythmScore, slices, arrangementStats, estimateBeat, onsetOffsets } from './score.js';
+import { harmonicScore, rhythmScore, slices, arrangementStats, onsetOffsets } from './score.js';
 import { resolveClashes, verifyAllowed } from './resolve.js';
-import { tidyTrack, fallbackBeat } from './tidy.js';
+import { tidyTrack } from './tidy.js';
+import { analyzeRhythm, onsetMatches } from './rhythm.js';
+import { rhythmStory } from './story.js';
 
 export const DEFAULT_SETTINGS = {
   palette: 'balanced',     // strict | balanced | rich
   key: 'auto',             // 'auto' or e.g. 'D minor'
   snapToKey: true,
-  quantize: 0,             // 0 (off) .. 1 (fully on the grid)
+  quantize: 0.35,          // 0 (off) .. 1 (fully on the grid); a gentle pull by default
   allowTranspose: true,
   allowDilate: true,
   allowShift: true,
@@ -121,8 +123,9 @@ export function arrange(tracks, userSettings = {}) {
   let leadNotes = enforceMonophonic(transformTrack(lead.notes, { transpose: leadT }));
   let snappedLead = 0;
   if (settings.snapToKey) ({ notes: leadNotes, changed: snappedLead } = snapToKey(leadNotes, key));
-  let beatRef = estimateBeat(leadNotes);
-  if (!beatRef && settings.tidy) beatRef = fallbackBeat(leadNotes);
+  const leadRhythm = analyzeRhythm(leadNotes, { fallback: settings.tidy });
+  const beatRef = leadRhythm.beat ?? null;
+  const rhythmLog = { lead: { id: lead.id, name: lead.name, ...leadRhythm }, takes: [] };
   weights[lead.id] = 3;
   report.push({ id: lead.id, name: lead.name, role: 'lead', shift: 0, dilate: 1, transpose: leadT,
     snapped: snappedLead, tuningCents: Math.round((lead.tuning ?? 0) * 100), beat: beatRef });
@@ -131,7 +134,9 @@ export function arrange(tracks, userSettings = {}) {
 
   // ---- every other track: search transpose x dilate x shift
   ordered.slice(1).forEach((track, idx) => {
-    const beatX = estimateBeat(track.notes);
+    const xr = analyzeRhythm(track.notes, { fallback: false });
+    const beatX = xr.beat ?? null;
+    const perD = new Map();   // dilation -> best score, and every start offset tried with it
     const locked = !!track.locked;
     const D = locked ? [1] : dilationCandidates(beatRef, beatX, leadNotes, track.notes, settings.allowDilate);
     const T = locked ? [0] : transposeCandidates(track.notes, key, settings.allowTranspose);
@@ -153,10 +158,22 @@ export function arrange(tracks, userSettings = {}) {
           const s = scoreCandidate(placed, cand, key, palette);
           const total = s.total - 0.01 * Math.abs(t) - 0.25 * Math.abs(Math.log2(d)) - (o !== 0 ? 0.02 : 0);
           if (!best || total > best.total) best = { total, d, t, o, cand, snapped, s };
+          const pd = perD.get(d) ?? { d, best: -Infinity, offsets: new Map() };
+          pd.best = Math.max(pd.best, total);
+          pd.offsets.set(o, Math.max(pd.offsets.get(o) ?? -Infinity, total));
+          perD.set(d, pd);
         }
       }
     }
     weights[track.id] = 1.5 / (1 + 0.25 * idx);
+    const chosenD = perD.get(best.d);
+    rhythmLog.takes.push({
+      id: track.id, name: track.name, locked, rhythm: xr,
+      tempos: [...perD.values()].map((x) => ({ dilate: x.d, score: x.best })).sort((a, b) => b.score - a.score),
+      offsets: [...chosenD.offsets.entries()].map(([o, sc]) => ({ shift: o, score: sc })).sort((a, b) => b.score - a.score).slice(0, 4),
+      chosen: { dilate: best.d, shift: best.o },
+      together: { before: onsetMatches(placed, track.notes), after: onsetMatches(placed, best.cand) },
+    });
     perTrack.set(track.id, best.cand);
     placed = placed.concat(best.cand).sort(byStart);
     report.push({ id: track.id, name: track.name, role: 'harmony', shift: best.o, dilate: best.d,
@@ -166,24 +183,32 @@ export function arrange(tracks, userSettings = {}) {
 
   // ---- rhythmic tightening on the lead's beat grid: as asked, or lightly for messy takes
   for (const r of report) r.tidy = tidyReports[r.id] ?? null;
+  rhythmLog.tighten = [];
   if (beatRef) {
-    const phase = leadNotes[0]?.start ?? 0;
+    const grid = beatRef / leadRhythm.sub;
     for (const r of report) {
-      const auto = settings.quantize === 0 && r.tidy?.messy;
-      const strength = settings.quantize > 0 ? settings.quantize : auto ? 0.5 : 0;
+      const auto = r.tidy?.messy && settings.quantize < 0.5;
+      const strength = auto ? 0.5 : settings.quantize;
       if (!strength) continue;
-      const q = quantize(perTrack.get(r.id), beatRef / 2, phase, strength);
+      const q = quantize(perTrack.get(r.id), grid, leadRhythm.phase, strength);
       perTrack.set(r.id, q.notes);
       r.quantized = q.changed;
       r.autoQuantized = auto;
+      rhythmLog.tighten.push({ id: r.id, name: r.name, strength, auto, grid, ...q, notes: undefined });
     }
   }
 
   // ---- put the start at 0.25 s
   let all = [...perTrack.values()].flat();
   const t0 = Math.min(...all.map((n) => n.start));
-  for (const ns of perTrack.values()) for (const n of ns) n.start += 0.25 - t0;
-  for (const r of report) r.shift += 0.25 - t0;
+  const delta = 0.25 - t0;
+  for (const ns of perTrack.values()) for (const n of ns) n.start += delta;
+  for (const r of report) r.shift += delta;
+  const grid = beatRef ? {
+    beat: beatRef, sub: leadRhythm.sub, meter: leadRhythm.meter,
+    phase: (((leadRhythm.phase + delta) % beatRef) + beatRef) % beatRef,
+    barStart: leadRhythm.barStart + delta,
+  } : null;
   all = [...perTrack.values()].flat().sort(byStart);
 
   const before = arrangementStats(tracks.filter((t) => !t.muted).flatMap((t) => t.notes ?? []), palette);
@@ -197,6 +222,8 @@ export function arrange(tracks, userSettings = {}) {
     r.notesIn = tracks.find((t) => t.id === r.id).notes.length;
     r.notesOut = resolved.notes.filter((n) => n.track === r.id).length;
   }
+  const finalNotes = resolved.notes.sort(byStart);
+  const story = rhythmStory({ log: rhythmLog, grid, report, removed: resolved.removed, notes: finalNotes, settings });
 
   return {
     empty: false,
@@ -204,7 +231,9 @@ export function arrange(tracks, userSettings = {}) {
     detectedKey: leadKey.name,
     beat: beatRef,
     bpm: beatRef ? Math.round(60 / beatRef) : null,
-    notes: resolved.notes.sort(byStart),
+    notes: finalNotes,
+    grid,
+    rhythm: story,
     removed: resolved.removed,
     // full extents of every note the resolver shortened or removed (for display)
     ghosts: [...new Set(resolved.removed.map((r) => r.id))].map((id) => all.find((n) => n.id === id)),

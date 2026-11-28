@@ -49,9 +49,27 @@ export function drawRoll(canvas, opts) {
     ctx.strokeStyle = css('--line');
     ctx.lineWidth = 1;
     const step = dur > 60 ? 10 : dur > 20 ? 5 : 1;
-    for (let t = 0; t < dur; t += step) {
+    for (let t = 0; !opts.grid && t < dur; t += step) {
       ctx.beginPath(); ctx.moveTo(x(t) + 0.5, 0); ctx.lineTo(x(t) + 0.5, h); ctx.stroke();
     }
+  }
+
+  // beat grid: faint sub-beats, beats, and stronger bar lines
+  if (opts.grid && !opts.compact) {
+    const { beat, sub, phase, meter, barStart } = opts.grid;
+    const g = beat / sub;
+    let t = phase - Math.ceil(phase / g) * g;
+    for (; t < dur; t += g) {
+      if (t < 0) continue;
+      const onBeat = Math.abs(((t - phase) / beat) - Math.round((t - phase) / beat)) < 1e-3;
+      const beatIdx = Math.round((t - barStart) / beat);
+      const onBar = onBeat && ((beatIdx % meter) + meter) % meter === 0;
+      ctx.strokeStyle = css(onBar ? '--muted' : '--line');
+      ctx.globalAlpha = onBar ? 0.55 : onBeat ? 0.9 : 0.35;
+      ctx.lineWidth = onBar ? 1.5 : 1;
+      ctx.beginPath(); ctx.moveTo(x(t) + 0.5, 0); ctx.lineTo(x(t) + 0.5, h); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   if (contourPts.length) {

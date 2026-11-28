@@ -47,21 +47,30 @@ export function snapToKey(notes, key) {
  * a note never moves before the previous note's (new) start + MIN_NOTE_S.
  */
 export function quantize(notes, grid, phase = 0, strength = 0.5) {
-  if (!grid || strength <= 0 || !notes.length) return { notes, changed: 0 };
+  const none = { notes, changed: 0, kept: 0, meanMs: 0, maxMs: 0, beforeMs: 0, afterMs: 0 };
+  if (!grid || strength <= 0 || !notes.length) return none;
   const out = [];
-  let changed = 0;
+  let changed = 0, kept = 0, sumMove = 0, maxMove = 0, offBefore = 0, offAfter = 0;
   for (let i = 0; i < notes.length; i++) {
     const n = notes[i];
     const target = phase + Math.round((n.start - phase) / grid) * grid;
     let start = n.start + strength * (target - n.start);
     const prev = out[out.length - 1];
-    if (prev && start < prev.start + MIN_NOTE_S) start = n.start;
+    if (prev && start < prev.start + MIN_NOTE_S) { start = n.start; kept++; }   // would collide: leave it
     const end = n.start + n.dur;
     const m = { ...n, start, dur: Math.max(MIN_NOTE_S, end - start) };
-    if (Math.abs(start - n.start) > 1e-4) changed++;
+    const move = Math.abs(start - n.start);
+    if (move > 1e-4) { changed++; sumMove += move; maxMove = Math.max(maxMove, move); }
+    offBefore += Math.abs(target - n.start);
+    offAfter += Math.abs(target - start);
     out.push(m);
   }
-  return { notes: enforceMonophonic(out), changed };
+  const k = notes.length;
+  return {
+    notes: enforceMonophonic(out), changed, kept,
+    meanMs: changed ? (1000 * sumMove) / changed : 0, maxMs: 1000 * maxMove,
+    beforeMs: (1000 * offBefore) / k, afterMs: (1000 * offAfter) / k,   // average distance from the grid
+  };
 }
 
 /** A track is one voice: a note ends where the next one starts. */

@@ -1,3 +1,29 @@
+## What's new in 1.1.0
+
+- **A more pleasant sound:**
+  - warmer instruments that soften on high or quiet notes
+  - a smooth, natural-sounding reverb
+  - the lead sits in front, the other parts are spread left and right
+  - loudness is evened out between notes
+  - gentle compression, soft limiting and a fade-out at the end
+
+  The mix is about 4 dB fuller at the same peak level. No notes are added.
+- **The rhythm explained step by step.** The result page now shows exactly how the rhythm was built, with the real numbers at each step:
+  - finding the note starts
+  - measuring the beat, and the other tempos considered
+  - lining up the grid
+  - choosing straight or triplet feel
+  - finding the bar (3/4 or 4/4)
+  - the speeds and start positions tried for every take
+  - how far each note was pulled to the beat
+  - phrasing
+  - the final result
+- **Smarter rhythm:**
+  - recognises waltz time (3/4) and triplet feel
+  - places bar 1 correctly
+  - shows beat and bar lines on the piano roll
+- **New default "Gentle" rhythm tightening:** notes are pulled 35% of the way to the beat, which keeps a human feel.
+
 ## What's new in 1.0.1
 
 - **Recording fixed.** The recorder was rebuilt so it works across systems and browsers:
