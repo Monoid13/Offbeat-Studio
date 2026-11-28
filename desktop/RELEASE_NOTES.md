@@ -1,3 +1,14 @@
+## What's new in 1.2.0
+
+- **Volume slider** at the top of the app, from 0% to **300%**:
+  - it turns sound up beyond normal as well as down
+  - a built-in limiter stops loud settings from distorting
+  - a speaker button mutes and unmutes
+  - your setting is remembered
+- **Louder by default:**
+  - the finished song is mastered to a fuller listening level, about 4.6 dB louder than 1.0
+  - recorded takes are previewed at a normal level, even if the microphone recorded them quietly
+
 ## What's new in 1.1.0
 
 - **A more pleasant sound:**

@@ -28,6 +28,64 @@ function call(type, payload, transfer = []) {
 const state = { tracks: [], nextId: 0, result: null, audio: null, stale: true };
 let audioCtx = null;
 const ctx = () => (audioCtx ??= new (window.AudioContext || window.webkitAudioContext)());
+// ---- master output: volume (0-300%) -> safety limiter -> speakers
+// Above 100% the limiter keeps loud passages from distorting while quiet parts get louder.
+let master = null;
+let volume = 1;
+try {
+  const saved = localStorage.getItem('consonance.volume');
+  const v = saved === null || saved === '' ? NaN : Number(saved);
+  if (Number.isFinite(v) && v > 0 && v <= 3) volume = v;   // never start silent
+} catch { /* no storage */ }
+let muted = false;
+function output() {
+  if (!master) {
+    const a = ctx();
+    const gain = a.createGain();
+    const limiter = a.createDynamicsCompressor();
+    limiter.threshold.value = -2;
+    limiter.knee.value = 1;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.15;
+    gain.connect(limiter);
+    limiter.connect(a.destination);
+    master = gain;
+    master.gain.value = muted ? 0 : volume;
+  }
+  return master;
+}
+function setVolume(v, save = true) {
+  volume = Math.max(0, Math.min(3, v));
+  const pct = Math.round(volume * 100);
+  $('#opt-volume').value = String(pct);
+  const out = $('#volume-val');
+  out.textContent = `${pct}%`;
+  out.classList.toggle('boost', pct > 100);
+  if (master) master.gain.setTargetAtTime(muted ? 0 : volume, ctx().currentTime, 0.02);
+  $('#btn-mute').textContent = muted || volume === 0 ? '🔇' : '🔊';
+  $('#btn-mute').setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+  if (save) { try { localStorage.setItem('consonance.volume', String(volume)); } catch { /* ignore */ } }
+}
+$('#opt-volume').addEventListener('input', (e) => { muted = false; setVolume(Number(e.target.value) / 100); });
+$('#btn-mute').addEventListener('click', () => { muted = !muted; setVolume(volume, false); });
+setVolume(volume, false);
+
+/** Play a buffer through the master output; `level` scales just this sound. */
+function connectOut(node, level = 1) {
+  if (level === 1) { node.connect(output()); return; }
+  const g = ctx().createGain();
+  g.gain.value = level;
+  node.connect(g);
+  g.connect(output());
+}
+/** Recordings are often quiet: preview them at a normal level (peak at -1 dBFS, up to +24 dB). */
+function previewLevel(samples) {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) { const v = Math.abs(samples[i]); if (v > peak) peak = v; }
+  return peak > 0 ? Math.min(16, 0.89 / peak) : 1;
+}
+
 // Browsers only let audio start from a click/tap: create and wake the audio engine on the
 // first interaction so recording, metering and playback all work (Safari/iOS especially).
 const unlockAudio = () => { const a = ctx(); if (a.state !== 'running') a.resume().catch(() => {}); };
@@ -171,8 +229,9 @@ function playTake(t, button) {
   stopAll();
   if (was) return;
   const src = ctx().createBufferSource();
-  src.buffer = bufferFrom([t.raw || !t.cleaned ? t.samples : t.cleaned], t.sr);
-  src.connect(ctx().destination);
+  const data = t.raw || !t.cleaned ? t.samples : t.cleaned;
+  src.buffer = bufferFrom([data], t.sr);
+  connectOut(src, previewLevel(data));
   src.onended = () => { if (playing?.sources[0] === src) stopAll(); };
   src.start();
   playing = { sources: [src], button, label: '▶' };
@@ -185,7 +244,7 @@ function playResult(from = 0) {
   const { left, right, sr } = state.audio;
   const src = ctx().createBufferSource();
   src.buffer = bufferFrom([left, right], sr);
-  src.connect(ctx().destination);
+  connectOut(src);
   src.start(0, from);
   const btn = $('#btn-play');
   playing = { sources: [src], button: btn, label: '▶ Play', start: ctx().currentTime, offset: from };
@@ -250,8 +309,9 @@ $('#btn-record').addEventListener('click', async () => {
       for (const t of state.tracks.filter((x) => !x.muted)) {
         try {
           const s = ac.createBufferSource();
-          s.buffer = bufferFrom([t.cleaned ?? t.samples], t.sr);
-          s.connect(ac.destination);
+          const data = t.cleaned ?? t.samples;
+          s.buffer = bufferFrom([data], t.sr);
+          connectOut(s, previewLevel(data));
           s.start();
           rec.along.push(s);
         } catch { /* play-along is optional */ }

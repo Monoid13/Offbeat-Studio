@@ -10,9 +10,16 @@
 </head>
 <body>
   <header class="top">
-    <div class="wrap">
-      <h1>Consonance</h1>
-      <p class="tag">Record a few takes. Consonance works out the best way they fit together, using only the notes you sang or played.</p>
+    <div class="wrap top-row">
+      <div>
+        <h1>Consonance</h1>
+        <p class="tag">Record a few takes. Consonance works out the best way they fit together, using only the notes you sang or played.</p>
+      </div>
+      <div class="volume" role="group" aria-label="Playback volume">
+        <button id="btn-mute" class="icon" type="button" aria-label="Mute">🔊</button>
+        <input id="opt-volume" type="range" min="0" max="300" step="5" value="100" aria-label="Volume">
+        <output id="volume-val" for="opt-volume">100%</output>
+      </div>
     </div>
   </header>
 

@@ -344,8 +344,13 @@ export function renderArrangement(arr, options = {}) {
   let peak = 0;
   for (const ch of [L, R]) for (let k = 0; k < N; k++) peak = Math.max(peak, Math.abs(ch[k]));
   if (peak > 0) {
-    // bring the mix up so the soft limiter just rounds the loudest peaks
-    const pre = 1.15 / peak;
+    // Loudness: aim for a normal listening level (about -12 dBFS RMS while music plays) instead
+    // of letting the single loudest peak decide. The soft limiter rounds the few peaks that go
+    // over; the push is capped so it never squashes peaks by more than ~9 dB.
+    let e = 0, c = 0;
+    for (let k = 0; k < N; k++) { const v = 0.5 * (L[k] * L[k] + R[k] * R[k]); if (v > 1e-7) { e += v; c++; } }
+    const rmsNow = Math.sqrt(e / Math.max(1, c)) || 1e-9;
+    const pre = Math.max(1.15 / peak, Math.min(Math.pow(10, -12 / 20) / rmsNow, 2.8 / peak));
     for (const ch of [L, R]) { for (let k = 0; k < N; k++) ch[k] *= pre; softLimit(ch); }
   }
   const fadeIn = Math.round(0.01 * sr), fadeOutStart = Math.round((lastEnd + 0.6) * sr);
