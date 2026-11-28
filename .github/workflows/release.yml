@@ -1,0 +1,105 @@
+name: Release
+
+# Push a tag like v1.0.0 to build the desktop apps for Windows, macOS and Linux and
+# publish them, together with the web version, as a GitHub Release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Engine tests
+        run: npm test
+        working-directory: app
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: --linux
+          - os: windows-latest
+            platform: --win
+          - os: macos-latest
+            platform: --mac
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - name: Smoke test (runs the demo merge inside the app)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb
+          CONSONANCE_SMOKE=1 xvfb-run -a npx electron . --no-sandbox 2>&1 | tee smoke.log
+          grep -q "SMOKE OK" smoke.log
+      - name: Build installers
+        run: npx electron-builder ${{ matrix.platform }} --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/latest*.yml
+            desktop/dist/*.blockmap
+
+  web:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package the web version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p out/consonance-web
+          cp -r app/index.html app/styles.css app/js app/engine app/serve.js out/consonance-web/
+          printf 'Consonance (web version)\n\nRun:  node serve.js   then open http://localhost:8000\nOr upload this folder to any static web host (HTTPS is needed for the microphone).\n' > out/consonance-web/README.txt
+          cd out && zip -r "Consonance-${VERSION}-web.zip" consonance-web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: out/*.zip
+
+  release:
+    needs: [build, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - run: ls -la assets
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Consonance ${{ github.ref_name }}
+          body_path: desktop/RELEASE_NOTES.md
+          files: assets/*
+          fail_on_unmatched_files: true

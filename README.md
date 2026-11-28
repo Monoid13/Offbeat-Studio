@@ -11,7 +11,33 @@ This repository holds two tools:
 
 ## Consonance
 
-### Run it
+### Download
+
+Get the app for Windows, macOS or Linux, or the web version, from the [Releases page](https://github.com/Monoid13/Out-of-sync-music-merger/releases/latest). The release notes explain first-launch steps for the unsigned apps.
+
+### Desktop app (from source)
+
+```bash
+cd desktop
+npm install
+npm start            # run it
+npm run dist         # build installers for the current OS into desktop/dist
+```
+
+The desktop app (`desktop/`) is an Electron shell around the same code in `app/`. It's served from a private `app://` origin, so the microphone, modules and workers work offline.
+
+### Publish a release
+
+1. Bump `version` in `desktop/package.json`.
+2. Push a tag, e.g. `git tag v1.1.0 && git push origin v1.1.0`.
+
+The **Release** workflow then:
+- runs the tests
+- smoke-tests the app (it runs the demo merge inside Electron)
+- builds Windows (installer and portable), macOS (Intel and Apple Silicon) and Linux (AppImage and .deb), plus a web zip
+- publishes them all as a GitHub Release, with `desktop/RELEASE_NOTES.md` as the description
+
+### Run it in a browser
 
 ```bash
 cd app

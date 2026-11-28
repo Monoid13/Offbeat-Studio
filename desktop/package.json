@@ -1,0 +1,117 @@
+{
+  "name": "consonance",
+  "productName": "Consonance",
+  "version": "1.0.0",
+  "description": "Record takes and merge them into the best-sounding music, using only your notes.",
+  "author": {
+    "name": "Monoid13",
+    "email": "317546565+Monoid13@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/Monoid13/Out-of-sync-music-merger",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "CONSONANCE_SMOKE=1 electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "desktopName": "consonance.desktop",
+  "build": {
+    "appId": "io.github.monoid13.consonance",
+    "productName": "Consonance",
+    "copyright": "Copyright © 2026 Monoid13",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "icon.png",
+      "package.json",
+      {
+        "from": "../app",
+        "to": "web",
+        "filter": [
+          "index.html",
+          "styles.css",
+          "js/**",
+          "engine/**"
+        ]
+      }
+    ],
+    "artifactName": "Consonance-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.music",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Consonance uses the microphone to record your takes."
+      }
+    },
+    "dmg": {
+      "artifactName": "Consonance-${version}-mac-${arch}.${ext}"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Consonance-${version}-windows-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Consonance-${version}-windows-portable.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Audio",
+      "synopsis": "Merge your takes into the best-sounding music",
+      "maintainer": "Monoid13 <317546565+Monoid13@users.noreply.github.com>",
+      "executableName": "consonance"
+    },
+    "appImage": {
+      "artifactName": "Consonance-${version}-linux-${arch}.${ext}"
+    },
+    "deb": {
+      "artifactName": "Consonance-${version}-linux-${arch}.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Monoid13",
+        "repo": "Out-of-sync-music-merger",
+        "releaseType": "release"
+      }
+    ]
+  }
+}
