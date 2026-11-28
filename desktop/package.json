@@ -1,7 +1,7 @@
 {
   "name": "consonance",
   "productName": "Consonance",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Record takes and merge them into the best-sounding music, using only your notes.",
   "author": {
     "name": "Monoid13",
@@ -31,6 +31,7 @@
     },
     "files": [
       "main.js",
+      "preload.js",
       "icon.png",
       "package.json",
       {

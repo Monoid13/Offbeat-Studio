@@ -1,6 +1,6 @@
 // Consonance desktop app: the web app served from a private, secure app:// origin so the
 // microphone, ES modules and web workers all work offline.
-const { app, BrowserWindow, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, protocol, session, shell, ipcMain, systemPreferences } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -42,7 +42,10 @@ function createWindow() {
     icon: path.join(__dirname, 'icon.png'),
     backgroundColor: '#f6f4ef',
     show: !SMOKE,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: {
+      contextIsolation: true, sandbox: true, nodeIntegration: false,
+      preload: path.join(__dirname, 'preload.js'),
+    },
   });
   win.setMenuBarVisibility(false);
   // links open in the normal browser, never inside the app
@@ -70,8 +73,18 @@ async function smokeTest(win) {
   };
   try {
     await new Promise((r) => win.webContents.once('did-finish-load', r));
+    if (process.env.CONSONANCE_SMOKE_RECORD === '1') {
+      // record 4 s from the (fake) microphone and check the take is analysed
+      await run("document.querySelector('#btn-record').click()");
+      await new Promise((r) => setTimeout(r, 4000));
+      const status = await run("document.querySelector('#status').textContent");
+      if (status) throw new Error(`recording failed: ${status}`);
+      await run("document.querySelector('#btn-stop').click()");
+      await waitFor("document.querySelectorAll('.track').length === 1 && !document.querySelector('.track').classList.contains('analyzing')", 60000);
+      console.log(`RECORD OK: ${await run("document.querySelector('.t-meta').textContent")}`);
+    }
     await run("document.querySelector('#btn-demo').click()");
-    await waitFor("document.querySelectorAll('.track').length >= 3 && !document.querySelector('#btn-merge').disabled");
+    await waitFor("document.querySelectorAll('.track').length >= 3 && !document.querySelector('#btn-merge').disabled && !document.querySelector('.track.analyzing')");
     await run("document.querySelector('#btn-merge').click()");
     await waitFor("!document.querySelector('#result').hidden");
     const stats = await run("document.querySelector('#stats').innerText.replace(/\\n/g, ' | ')");
@@ -82,6 +95,23 @@ async function smokeTest(win) {
     app.exit(1);
   }
 }
+
+// The page asks before opening the microphone. macOS needs an explicit request (it shows the
+// system prompt once); on Windows the privacy switch for desktop apps is checked.
+ipcMain.handle('mic:request', async () => {
+  try {
+    if (process.platform === 'darwin') {
+      const status = systemPreferences.getMediaAccessStatus('microphone');
+      if (status === 'granted') return true;
+      if (status === 'not-determined') return await systemPreferences.askForMediaAccess('microphone');
+      return false; // denied or restricted: must be changed in System Settings
+    }
+    if (process.platform === 'win32') {
+      return systemPreferences.getMediaAccessStatus('microphone') !== 'denied';
+    }
+  } catch { /* unknown: let the browser layer try */ }
+  return true;
+});
 
 app.whenReady().then(() => {
   serve();

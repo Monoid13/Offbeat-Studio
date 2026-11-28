@@ -60,11 +60,19 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
-      - name: Smoke test (runs the demo merge inside the app)
+      - name: Smoke test (records from a fake microphone and runs the demo merge inside the app)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update && sudo apt-get install -y xvfb
-          CONSONANCE_SMOKE=1 xvfb-run -a npx electron . --no-sandbox 2>&1 | tee smoke.log
+          # a sung test take, fed to the app as a fake microphone
+          node --input-type=module -e "
+            import { writeFileSync } from 'node:fs';
+            import { sing, TWINKLE } from '../app/tests/synth.js';
+            import { encodeWav } from '../app/engine/files.js';
+            writeFileSync('mic.wav', encodeWav([sing(TWINKLE, { sr: 48000 })], 48000));"
+          CONSONANCE_SMOKE=1 CONSONANCE_SMOKE_RECORD=1 xvfb-run -a npx electron . --no-sandbox \
+            --use-fake-device-for-media-stream --use-file-for-fake-audio-capture="$PWD/mic.wav" 2>&1 | tee smoke.log
+          grep -q "RECORD OK" smoke.log
           grep -q "SMOKE OK" smoke.log
       - name: Build installers
         run: npx electron-builder ${{ matrix.platform }} --publish never

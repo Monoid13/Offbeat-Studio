@@ -1,6 +1,7 @@
 import { ALL_KEYS, NOTE_NAMES } from '../engine/theory.js';
 import { demoTakes } from '../engine/demo.js';
 import { drawRoll, rollTime, TRACK_COLORS } from './roll.js';
+import { startRecording, decodeAudio, toMono, RecorderError } from './recorder.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 
@@ -27,6 +28,10 @@ function call(type, payload, transfer = []) {
 const state = { tracks: [], nextId: 0, result: null, audio: null, stale: true };
 let audioCtx = null;
 const ctx = () => (audioCtx ??= new (window.AudioContext || window.webkitAudioContext)());
+// Browsers only let audio start from a click/tap: create and wake the audio engine on the
+// first interaction so recording, metering and playback all work (Safari/iOS especially).
+const unlockAudio = () => { const a = ctx(); if (a.state !== 'running') a.resume().catch(() => {}); };
+for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, unlockAudio, { capture: true, passive: true });
 
 const PALETTE_DESC = {
   strict: 'Only major and minor chords and bare fifths. The safest, plainest result.',
@@ -196,12 +201,8 @@ function playResult(from = 0) {
 
 // ---------------------------------------------------------------- input: files, mic, demo
 async function decode(arrayBuffer) {
-  const buf = await ctx().decodeAudioData(arrayBuffer);
-  const chans = [];
-  for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
-  const mono = new Float32Array(buf.length);
-  for (const ch of chans) for (let i = 0; i < mono.length; i++) mono[i] += ch[i] / chans.length;
-  return { samples: mono, sr: buf.sampleRate };
+  const buf = await decodeAudio(ctx(), arrayBuffer);
+  return { samples: toMono(buf), sr: buf.sampleRate };
 }
 
 $('#file-input').addEventListener('change', async (e) => {
@@ -225,68 +226,70 @@ $('#btn-demo').addEventListener('click', async () => {
 });
 
 let rec = null;
+function showRecorder(on) {
+  $('#recorder').hidden = !on;
+  $('#btn-record').disabled = on;
+  $('#btn-stop').disabled = false;
+  if (!on) $('#meter-bar').style.width = '0';
+}
+
 $('#btn-record').addEventListener('click', async () => {
   if (rec) return;
   stopAll();
-  let stream;
+  const ac = ctx();
+  if (ac.state !== 'running') ac.resume().catch(() => {});   // inside the click: allowed
+  setStatus('Waiting for the microphone…');
+  rec = { starting: true };
+  let session;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
-  } catch {
-    setStatus('Microphone access was blocked. Allow it in your browser, or upload a file instead.', true);
-    return;
-  }
-  const mr = new MediaRecorder(stream);
-  const chunks = [];
-  mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  const analyser = ctx().createAnalyser();
-  analyser.fftSize = 1024;
-  const mic = ctx().createMediaStreamSource(stream);
-  mic.connect(analyser);
-  const data = new Float32Array(analyser.fftSize);
-  const along = [];
-  if ($('#opt-playalong').checked) {
-    for (const t of state.tracks.filter((x) => !x.muted)) {
-      const s = ctx().createBufferSource();
-      s.buffer = bufferFrom([t.cleaned ?? t.samples], t.sr);
-      s.connect(ctx().destination);
-      s.start();
-      along.push(s);
+    let level = 0;
+    session = await startRecording(ac, { onLevel: (pk) => { level = Math.max(pk, level * 0.85); } });
+    rec = { session, along: [], timer: 0 };
+    setStatus('');
+    if ($('#opt-playalong').checked) {
+      for (const t of state.tracks.filter((x) => !x.muted)) {
+        try {
+          const s = ac.createBufferSource();
+          s.buffer = bufferFrom([t.cleaned ?? t.samples], t.sr);
+          s.connect(ac.destination);
+          s.start();
+          rec.along.push(s);
+        } catch { /* play-along is optional */ }
+      }
     }
-  }
-  const t0 = performance.now();
-  rec = { mr, stream, along, raf: 0 };
-  $('#recorder').hidden = false;
-  $('#btn-record').disabled = true;
-  const meter = () => {
-    analyser.getFloatTimeDomainData(data);
-    let peak = 0;
-    for (const v of data) peak = Math.max(peak, Math.abs(v));
-    $('#meter-bar').style.width = `${Math.min(100, peak * 140)}%`;
-    $('#rec-time').textContent = fmtTime((performance.now() - t0) / 1000);
-    rec.raf = requestAnimationFrame(meter);
-  };
-  meter();
-  mr.onstop = async () => {
-    cancelAnimationFrame(rec.raf);
-    stream.getTracks().forEach((t) => t.stop());
-    along.forEach((s) => { try { s.stop(); } catch {} });
-    mic.disconnect();
+    const t0 = performance.now();
+    showRecorder(true);
+    rec.timer = setInterval(() => {
+      $('#meter-bar').style.width = `${Math.min(100, level * 140)}%`;
+      $('#rec-time').textContent = fmtTime((performance.now() - t0) / 1000);
+      level *= 0.85;
+    }, 60);
+  } catch (err) {
     rec = null;
-    $('#recorder').hidden = true;
-    $('#btn-record').disabled = false;
-    try {
-      const blob = new Blob(chunks, { type: mr.mimeType });
-      const { samples, sr } = await decode(await blob.arrayBuffer());
-      await addTake(`Take ${state.nextId + 1}`, samples, sr);
-    } catch {
-      setStatus('That recording could not be decoded. Please try again.', true);
-    }
-  };
-  mr.start();
+    showRecorder(false);
+    setStatus(err instanceof RecorderError ? err.message : `Recording failed: ${err?.message ?? err}`, true);
+  }
 });
-$('#btn-stop').addEventListener('click', () => rec?.mr.stop());
+
+$('#btn-stop').addEventListener('click', async () => {
+  if (!rec?.session) return;
+  const { session, along, timer } = rec;
+  $('#btn-stop').disabled = true;
+  clearInterval(timer);
+  along.forEach((s) => { try { s.stop(); } catch { /* ignore */ } });
+  setStatus('Finishing the recording…');
+  try {
+    const { samples, sr } = await session.stop();
+    rec = null;
+    showRecorder(false);
+    setStatus('');
+    await addTake(`Take ${state.nextId + 1}`, samples, sr);
+  } catch (err) {
+    rec = null;
+    showRecorder(false);
+    setStatus(err instanceof RecorderError ? err.message : `Recording failed: ${err?.message ?? err}`, true);
+  }
+});
 
 // ---------------------------------------------------------------- settings
 const keySel = $('#opt-key');

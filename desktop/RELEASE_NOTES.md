@@ -1,3 +1,12 @@
+## What's new in 1.0.1
+
+- **Recording fixed.** The recorder was rebuilt so it works across systems and browsers:
+  - **macOS desktop app:** it now asks macOS for microphone permission (previously recording was silently blocked).
+  - **Firefox:** fixed a crash when the microphone and speakers run at different sample rates.
+  - **Safari and iPhone:** fixed a silent audio engine.
+  - **Safer capture:** the audio is now captured raw, with a compressed backup, so a browser quirk can no longer lose a take.
+- **Clear messages** when the microphone is blocked, missing, busy in another app, or sending silence, with steps to fix it.
+
 Record a few takes. Consonance works out the best way they fit together, using only the notes you sang or played, and turns them into one piece of music.
 
 ## Download
