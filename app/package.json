@@ -1,0 +1,11 @@
+{
+  "name": "consonance",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Record tracks, and Consonance judges and merges them into the best-sounding music it can, using only your notes.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "start": "node serve.js"
+  }
+}

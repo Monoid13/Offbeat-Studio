@@ -1,79 +1,106 @@
 # Out-of-sync music merger
 
-`oosmerge` takes several recordings of the same music that don't line up in time and merges them into one file. For example:
+This repository holds two tools:
 
-- several phones that filmed the same gig, each starting and stopping at different times
-- band members who each recorded their own part of a song
-- a board feed plus an audience mic from the same show
+| | What it is | Where |
+|---|---|---|
+| **Consonance** (main app) | Record several takes. The app works out how they fit together musically and merges them into the best-sounding result, using only your own notes. | [`app/`](app/) |
+| `oosmerge` | A command-line tool that lines up recordings of the same performance (e.g. several phones at one gig) and merges them. | [`src/oosmerge/`](src/oosmerge/) |
 
-The tool works out how far apart the recordings are and fixes any clock drift between the devices. It matches their levels and then mixes them. You can also export each track aligned to a shared timeline for import into a DAW.
+---
 
-## Install
+## Consonance
+
+### Run it
+
+```bash
+cd app
+node serve.js        # then open http://localhost:8000
+```
+
+There's nothing to install. It's plain JavaScript and runs entirely in the browser, so recordings never leave your device. Microphone access needs `http://localhost` or HTTPS. A GitHub Pages workflow (`.github/workflows/pages.yml`) publishes the `app/` folder once Pages is turned on for the repository (Settings → Pages → Source: GitHub Actions).
+
+### How it works
+
+1. **Hear the notes.** Each take goes through a YIN pitch tracker (FFT-accelerated, 10 ms frames). The pitch contour is split into notes (start, length, pitch, loudness), and the singer's constant tuning offset is measured and removed.
+2. **Actions.** None of these change the order of the music or add notes:
+
+   | Action | What it does |
+   |---|---|
+   | transpose | move a whole take up or down by semitones or octaves |
+   | dilate | stretch or squash a take's timing to match the lead's tempo |
+   | shift | move a take earlier or later |
+   | retune | remove a constant sharp/flat offset |
+   | snap to key | move an out-of-key note to the nearest scale note (at most 1 semitone) |
+   | tighten rhythm | pull notes toward the beat grid without letting them pass each other |
+   | shorten / leave out | used only by the guarantee step below |
+
+3. **Judge with music theory.** The first take, or the one marked "Lead", stays as recorded. For every other take the judge tries combinations of transpose × tempo × shift and scores each one on:
+   - harmonic intervals between simultaneous notes (octaves, fifths, thirds and sixths score high; seconds, sevenths and tritones score low; thirds in the low register get a penalty)
+   - how much of the time the notes form an allowed chord
+   - how well the take fits the key (Krumhansl–Schmuckler key finding)
+   - whether note starts line up
+   - a small penalty for bigger changes
+
+   The best-scoring combination wins.
+4. **Guarantee.** The judge's choices are followed by a final pass through the music in time order. Wherever the notes sounding together aren't one of the allowed chords, the least important clashing note is shortened or left out. Every subset of an allowed chord is itself allowed, and a single note is always allowed, so this pass always finishes. After it, **every moment of the output is an allowed chord, and every note in it is one of your notes**. The tests check this on hundreds of random, deliberately clashing inputs.
+
+   | Chord list | Allowed chords |
+   |---|---|
+   | Strict | major, minor, power chords |
+   | Balanced (default) | the above, plus sus2/sus4, 6, m7, 7 |
+   | Rich | the above, plus maj7, add9, m9, 9, m7♭5 |
+5. **Sound.** Choose one:
+   - **Clean instruments:** keys, pad, pluck, flute or bass synths
+   - **Your own recordings, re-tuned:** each note is re-pitched and re-timed with WSOLA time-stretching plus resampling
+   - **Both, blended**
+
+   A light reverb is added and the output is normalised to −1 dBFS so it never clips. You can download a WAV, a MIDI file, and a JSON report of every decision.
+
+### Tests
+
+```bash
+cd app
+npm test
+```
+
+### Layout
+
+```
+app/
+  index.html, styles.css    UI
+  js/main.js                recording, uploads, playback, results
+  js/worker.js              runs the engine off the UI thread
+  js/roll.js                piano-roll drawing
+  engine/                   no dependencies; runs in browser, worker and Node
+    pitch.js                YIN pitch tracking
+    notes.js                note segmentation and tuning
+    theory.js               keys, scales, interval scores, chord lists
+    actions.js              transpose / dilate / shift / snap / quantize
+    score.js                harmony, rhythm and tempo scoring
+    arrange.js              the judge
+    resolve.js              the guarantee pass
+    render.js               synths, voice re-pitching, reverb, mastering
+    files.js                WAV and MIDI export
+    demo.js                 demo takes
+  tests/
+```
+
+---
+
+## `oosmerge` (command-line sync tool)
+
+This tool aligns recordings of the **same** performance by cross-correlation (onset envelopes or GCC-PHAT), corrects clock drift between devices, and mixes them.
 
 ```bash
 pip install -e .
-```
-
-Requires Python ≥ 3.9, `numpy`, `scipy` and `soundfile`. WAV, FLAC, OGG and MP3 are read directly. If `ffmpeg` is installed, anything it can decode also works, including M4A/AAC and the audio track of MP4/MOV videos.
-
-## Usage
-
-See how the files line up without writing anything:
-
-```bash
 oosmerge align phone1.mp4 phone2.m4a board.wav
+oosmerge merge phone1.mp4 phone2.m4a board.wav -o gig.flac --mode fill --stems aligned/
 ```
 
-```
- #       start      drift    conf     gain  file
-------------------------------------------------
- 0      0.000s     0.0ppm     ref           phone1.mp4
- 1     95.000s   -40.0ppm   154.5           phone2.m4a
- 2    300.000s     0.0ppm   125.1           board.wav
-```
+Modes:
+- `mean`: blend wherever takes overlap
+- `sum`: layer separate parts
+- `fill`: stitch partial recordings, filling gaps
 
-Merge them:
-
-```bash
-oosmerge merge phone1.mp4 phone2.m4a board.wav -o gig.flac --mode fill --stems aligned/ --report gig.json
-```
-
-| option | meaning |
-| --- | --- |
-| `-r N` | which file is the reference timeline (default: the first) |
-| `--mode mean` | average wherever tracks overlap (default) |
-| `--mode sum` | layer the tracks, for separate parts of one song |
-| `--mode fill` | use the reference wherever it exists and fill gaps from the others in input order, with crossfades. Use this to stitch partial recordings together |
-| `-m onset` | match by rhythm (spectral-flux onsets). Works across different instruments and mics (default) |
-| `-m waveform` | match by GCC-PHAT waveform correlation. The sharpest option when every file captured the same sound |
-| `-m auto` | try both and keep the more confident result |
-| `--max-offset S` | only search offsets within ±S seconds |
-| `--no-drift` | turn off clock-drift correction |
-| `--stems DIR` | also write each track aligned and padded to the full timeline |
-| `--no-gain-match`, `--normalize`, `--fade S`, `--sample-rate`, `--bit-depth` | level and output options |
-
-The exit code is `2` if any alignment has low confidence. When that happens, listen to the result or set `--max-offset`.
-
-## How it works
-
-1. **Analysis.** Each file is mixed to mono and resampled to 16 kHz. A spectral-flux onset envelope (100 frames/s) is computed from 40 log-spaced bands. The envelope reflects rhythm rather than timbre or level.
-2. **Coarse offset.** The envelopes (or the waveforms, with GCC-PHAT) of every pair of files are cross-correlated with an FFT. Confidence is the peak-to-sidelobe ratio of the correlation.
-3. **Refinement.** GCC-PHAT runs on a segment of up to 30 s within ±50 ms of the coarse estimate. Parabolic peak interpolation then gives sub-sample precision.
-4. **Graph.** The tool builds a maximum-confidence spanning tree rooted at the reference. A file that never overlaps the reference can still be placed through one that does.
-5. **Drift.** Local offsets are measured in windows across each linked overlap. A weighted linear fit with outlier rejection gives the clock-rate ratio. Phone clocks commonly differ by 10–100 ppm, which is up to 0.36 s per hour.
-6. **Mixing.** Output is rendered block by block. Drifting tracks are resampled with cubic interpolation, and raised-cosine fades are applied where tracks enter or leave. The mix is written in two passes so it never clips.
-
-## Python API
-
-```python
-from oosmerge import merge_files
-info = merge_files(["a.wav", "b.wav"], "out.wav", mode="fill")
-print(info["tracks"])
-```
-
-## Tests
-
-```bash
-pip install -e '.[test]'
-pytest
-```
+Run `oosmerge merge --help` for every option. Run the tests with `pytest`.

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Consonance</title>
+  <meta name="description" content="Record a few takes. Consonance finds the best way they fit together, using only your notes.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b5bd6'/%3E%3Cpath d='M9 22V10l14-3v12' stroke='white' stroke-width='2.5' fill='none'/%3E%3Ccircle cx='7' cy='22' r='3' fill='white'/%3E%3Ccircle cx='21' cy='19' r='3' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <h1>Consonance</h1>
+      <p class="tag">Record a few takes. Consonance works out the best way they fit together, using only the notes you sang or played.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- 1. tracks -->
+    <section class="card" aria-labelledby="h-tracks">
+      <div class="card-head">
+        <h2 id="h-tracks"><span class="step">1</span> Your takes</h2>
+        <div class="actions">
+          <button id="btn-record" class="btn primary" type="button"><span class="dot"></span> Record</button>
+          <label class="btn" for="file-input">Upload audio</label>
+          <input id="file-input" type="file" accept="audio/*,video/*" multiple hidden>
+          <button id="btn-demo" class="btn ghost" type="button">Try the demo</button>
+        </div>
+      </div>
+      <div id="recorder" class="recorder" hidden>
+        <div class="rec-live"><span class="rec-dot"></span> Recording <span id="rec-time">0:00</span></div>
+        <div class="meter"><div id="meter-bar"></div></div>
+        <button id="btn-stop" class="btn danger" type="button">Stop</button>
+      </div>
+      <label class="check small"><input id="opt-playalong" type="checkbox"> Play my other takes while I record (wear headphones)</label>
+      <p class="hint">Works best with one voice or instrument per take: singing, humming, whistling, a single guitar or keyboard line.</p>
+      <ul id="track-list" class="tracks"></ul>
+      <p id="empty-tracks" class="empty">No takes yet. Record two or more, or try the demo.</p>
+    </section>
+
+    <!-- 2. rules -->
+    <section class="card" aria-labelledby="h-rules">
+      <h2 id="h-rules"><span class="step">2</span> Rules</h2>
+      <div class="grid">
+        <fieldset class="field">
+          <legend>Chords allowed</legend>
+          <div class="seg" role="radiogroup" id="opt-palette">
+            <label><input type="radio" name="palette" value="strict"><span>Strict</span></label>
+            <label><input type="radio" name="palette" value="balanced" checked><span>Balanced</span></label>
+            <label><input type="radio" name="palette" value="rich"><span>Rich</span></label>
+          </div>
+          <p class="hint" id="palette-desc"></p>
+        </fieldset>
+        <div class="field">
+          <label for="opt-key">Key</label>
+          <select id="opt-key"><option value="auto">Automatic (from the lead)</option></select>
+          <label class="check"><input id="opt-snap" type="checkbox" checked> Fix notes that are out of key</label>
+        </div>
+        <div class="field">
+          <span class="label">The judge may…</span>
+          <label class="check"><input id="opt-transpose" type="checkbox" checked> transpose takes</label>
+          <label class="check"><input id="opt-dilate" type="checkbox" checked> change a take's tempo</label>
+          <label class="check"><input id="opt-shift" type="checkbox" checked> move takes in time</label>
+        </div>
+        <div class="field">
+          <label for="opt-quant">Tighten rhythm</label>
+          <select id="opt-quant">
+            <option value="0">Off</option><option value="0.5">Light</option><option value="1">Tight</option>
+          </select>
+          <label for="opt-mode">Sound</label>
+          <select id="opt-mode">
+            <option value="synth">Clean instruments</option>
+            <option value="voice">My own recordings, re-tuned</option>
+            <option value="both">Both, blended</option>
+          </select>
+          <label for="opt-reverb">Room <output id="reverb-val">35%</output></label>
+          <input id="opt-reverb" type="range" min="0" max="100" value="35">
+        </div>
+      </div>
+      <button id="btn-merge" class="btn primary big" type="button" disabled>Merge my takes</button>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <!-- 3. result -->
+    <section class="card" id="result" hidden aria-labelledby="h-result">
+      <div class="card-head">
+        <h2 id="h-result"><span class="step">3</span> Result</h2>
+        <div class="actions">
+          <button id="btn-play" class="btn primary" type="button">▶ Play</button>
+          <button id="btn-wav" class="btn" type="button">Download WAV</button>
+          <button id="btn-midi" class="btn" type="button">Download MIDI</button>
+          <button id="btn-json" class="btn ghost" type="button">Report</button>
+        </div>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="roll-wrap"><canvas id="roll" height="280"></canvas></div>
+      <div class="legend" id="legend"></div>
+      <h3>What the judge did</h3>
+      <ul id="decisions" class="decisions"></ul>
+      <details id="cuts">
+        <summary>Notes that were shortened or left out</summary>
+        <ul id="cut-list"></ul>
+      </details>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <p>Runs entirely in your browser. Nothing is uploaded.</p>
+  </footer>
+
+  <template id="track-tpl">
+    <li class="track">
+      <span class="swatch"></span>
+      <div class="t-main">
+        <input class="t-name" aria-label="Take name">
+        <div class="t-meta"></div>
+        <canvas class="t-roll" height="44"></canvas>
+      </div>
+      <div class="t-controls">
+        <label class="pill" title="The lead is kept as recorded; the others are fitted around it"><input type="radio" name="lead" class="t-lead"> Lead</label>
+        <select class="t-inst" aria-label="Instrument">
+          <option value="keys">Keys</option><option value="pad">Pad</option><option value="pluck">Pluck</option>
+          <option value="flute">Flute</option><option value="bass">Bass</option>
+        </select>
+        <label class="pill" title="Don't transpose, stretch or move this take"><input type="checkbox" class="t-lock"> Keep as is</label>
+        <label class="pill"><input type="checkbox" class="t-mute"> Mute</label>
+        <button class="icon t-play" type="button" aria-label="Play this take">▶</button>
+        <button class="icon t-del" type="button" aria-label="Delete this take">✕</button>
+      </div>
+    </li>
+  </template>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
