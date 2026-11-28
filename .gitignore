@@ -7,3 +7,4 @@ dist/
 *.wav
 *.flac
 *.log
+!desktop/build/
