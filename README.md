@@ -13,7 +13,7 @@ This repository holds two tools:
 
 ### Download
 
-Get the app for Windows, macOS or Linux, or the web version, from the [Releases page](https://github.com/Monoid13/Out-of-sync-music-merger/releases/latest). The release notes explain first-launch steps for the unsigned apps.
+Get the app for Windows, macOS or Linux, or the web version, from the [Releases page](https://github.com/Monoid13/Offbeat-Studio/releases/latest). The release notes explain first-launch steps for the unsigned apps.
 
 ### Desktop app (from source)
 

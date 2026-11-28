@@ -7,7 +7,7 @@
     "name": "Monoid13",
     "email": "317546565+Monoid13@users.noreply.github.com"
   },
-  "homepage": "https://github.com/Monoid13/Out-of-sync-music-merger",
+  "homepage": "https://github.com/Monoid13/Offbeat-Studio",
   "license": "UNLICENSED",
   "private": true,
   "main": "main.js",
@@ -109,7 +109,7 @@
       {
         "provider": "github",
         "owner": "Monoid13",
-        "repo": "Out-of-sync-music-merger",
+        "repo": "Offbeat-Studio",
         "releaseType": "release"
       }
     ]

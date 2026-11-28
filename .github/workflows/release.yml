@@ -1,7 +1,9 @@
 name: Release
 
-# Push a tag like v1.0.0 to build the desktop apps for Windows, macOS and Linux and
-# publish them, together with the web version, as a GitHub Release.
+# Build the desktop apps for Windows, macOS and Linux and publish them, together with the
+# web version, as a GitHub Release. Either push a tag like v1.0.0, or run this workflow by
+# hand (Actions → Release → Run workflow): it then tags the commit with the version from
+# desktop/package.json.
 on:
   push:
     tags: ['v*']
@@ -13,11 +15,23 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Version
+        id: meta
+        run: |
+          V=$(node -p "require('./desktop/package.json').version")
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$V" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match desktop/package.json version $V" >&2; exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
       - name: Engine tests
         run: npm test
         working-directory: app
@@ -74,8 +88,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Package the web version
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p out/consonance-web
           cp -r app/index.html app/styles.css app/js app/engine app/serve.js out/consonance-web/
           printf 'Consonance (web version)\n\nRun:  node serve.js   then open http://localhost:8000\nOr upload this folder to any static web host (HTTPS is needed for the microphone).\n' > out/consonance-web/README.txt
@@ -86,7 +101,7 @@ jobs:
           path: out/*.zip
 
   release:
-    needs: [build, web]
+    needs: [test, build, web]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -99,7 +114,9 @@ jobs:
       - run: ls -la assets
       - uses: softprops/action-gh-release@v2
         with:
-          name: Consonance ${{ github.ref_name }}
+          tag_name: ${{ needs.test.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Consonance ${{ needs.test.outputs.tag }}
           body_path: desktop/RELEASE_NOTES.md
           files: assets/*
           fail_on_unmatched_files: true
