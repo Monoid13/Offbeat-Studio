@@ -33,8 +33,11 @@
         <div class="meter"><div id="meter-bar"></div></div>
         <button id="btn-stop" class="btn danger" type="button">Stop</button>
       </div>
-      <label class="check small"><input id="opt-playalong" type="checkbox"> Play my other takes while I record (wear headphones)</label>
-      <p class="hint">Works best with one voice or instrument per take: singing, humming, whistling, a single guitar or keyboard line.</p>
+      <div class="opts-row">
+        <label class="check small"><input id="opt-denoise" type="checkbox" checked> Remove background noise</label>
+        <label class="check small"><input id="opt-playalong" type="checkbox"> Play my other takes while I record (wear headphones)</label>
+      </div>
+      <p class="hint">Works best with one voice or instrument per take: singing, humming, whistling, a single guitar or keyboard line. Background noise is removed automatically, even when it is a bit louder than you.</p>
       <ul id="track-list" class="tracks"></ul>
       <p id="empty-tracks" class="empty">No takes yet. Record two or more, or try the demo.</p>
     </section>
@@ -62,6 +65,7 @@
           <label class="check"><input id="opt-transpose" type="checkbox" checked> transpose takes</label>
           <label class="check"><input id="opt-dilate" type="checkbox" checked> change a take's tempo</label>
           <label class="check"><input id="opt-shift" type="checkbox" checked> move takes in time</label>
+          <label class="check"><input id="opt-tidy" type="checkbox" checked> tidy shouting and messy singing</label>
         </div>
         <div class="field">
           <label for="opt-quant">Tighten rhythm</label>
@@ -125,6 +129,7 @@
         </select>
         <label class="pill" title="Don't transpose, stretch or move this take"><input type="checkbox" class="t-lock"> Keep as is</label>
         <label class="pill"><input type="checkbox" class="t-mute"> Mute</label>
+        <label class="pill" title="Play the recording as it was, before noise removal"><input type="checkbox" class="t-raw"> Original</label>
         <button class="icon t-play" type="button" aria-label="Play this take">▶</button>
         <button class="icon t-del" type="button" aria-label="Delete this take">✕</button>
       </div>

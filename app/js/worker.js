@@ -5,9 +5,12 @@ const sources = new Map();   // trackId -> { samples, sr }
 let last = null;             // last arrangement
 
 const handlers = {
-  analyze({ id, samples, sr }) {
-    sources.set(id, { samples, sr });
-    return analyzeRecording(samples, sr, id);
+  analyze({ id, samples, sr, denoise }) {
+    const a = analyzeRecording(samples, sr, id, { denoise });
+    const { cleaned, ...analysis } = a;
+    sources.set(id, { samples: cleaned, sr });   // the cleaned voice is what gets rendered
+    const preview = cleaned.slice();
+    return { analysis, cleaned: preview, transfer: [preview.buffer] };
   },
   forget({ id }) { sources.delete(id); return true; },
   arrange({ tracks, settings }) {

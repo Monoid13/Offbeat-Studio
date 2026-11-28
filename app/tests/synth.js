@@ -43,3 +43,35 @@ export const TWINKLE_HARMONY = [[52, 1], [52, 1], [64, 1], [64, 1], [65, 1], [65
   [62, 1], [62, 1], [60, 1], [60, 1], [59, 1], [55, 1], [52, 2]];
 
 export const transposeMelody = (mel, t) => mel.map(([m, b]) => [m == null ? null : m + t, b]);
+
+/** A shouted / screamed passage: very high, rough (lots of noise in the tone), unsteady, loud. */
+export function scream(notes, { sr = 16000, bpm = 100, lead = 0.2, seed = 9, roughness = 0.8, loud = 2.5 } = {}) {
+  const beat = 60 / bpm;
+  const total = lead + notes.reduce((s, [, b]) => s + b * beat, 0) + 0.3;
+  const x = new Float32Array(Math.ceil(total * sr));
+  const r = rng(seed);
+  let t = lead, ph = 0, walk = 0, lp = 0;
+  for (const [m, b] of notes) {
+    const d = b * beat;
+    const i0 = Math.round(t * sr), n = Math.round((d - 0.03) * sr);
+    for (let i = 0; i < n && i0 + i < x.length; i++) {
+      const tt = i / sr;
+      walk += (r() - 0.5) * 0.02; walk *= 0.999;               // unsteady pitch
+      const f = 440 * 2 ** ((m + walk * 6 - 69) / 12);
+      ph += (2 * Math.PI * f) / sr;
+      const env = Math.min(1, tt / 0.01) * Math.min(1, (n - i) / sr / 0.02);
+      lp = 0.6 * lp + 0.4 * (r() * 2 - 1);                       // raspy noise
+      const tone = Math.sin(ph) + 0.7 * Math.sin(2 * ph) + 0.5 * Math.sin(3 * ph) + 0.3 * Math.sin(5 * ph);
+      x[i0 + i] += 0.12 * loud * env * ((1 - roughness * 0.5) * tone + roughness * 2.2 * lp * (0.6 + 0.4 * Math.sin(ph)));
+    }
+    t += d;
+  }
+  return x;
+}
+
+export function concat(...parts) {
+  const out = new Float32Array(parts.reduce((s, p) => s + p.length, 0));
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}

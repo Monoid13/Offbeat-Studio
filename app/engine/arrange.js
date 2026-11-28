@@ -4,6 +4,7 @@ import { transformTrack, snapToKey, quantize, enforceMonophonic, register } from
 import { estimateKey, keyFit, pcHistogram, parseKey, keyName, allowedTable, pcMask } from './theory.js';
 import { harmonicScore, rhythmScore, slices, arrangementStats, estimateBeat, onsetOffsets } from './score.js';
 import { resolveClashes, verifyAllowed } from './resolve.js';
+import { tidyTrack, fallbackBeat } from './tidy.js';
 
 export const DEFAULT_SETTINGS = {
   palette: 'balanced',     // strict | balanced | rich
@@ -14,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   allowDilate: true,
   allowShift: true,
   maxShift: 30,            // seconds
+  tidy: true,              // clean up shouted / screamed / erratic takes
 };
 
 const byStart = (a, b) => a.start - b.start;
@@ -86,7 +88,15 @@ function transposeCandidates(notes, key, allow) {
 export function arrange(tracks, userSettings = {}) {
   const settings = { ...DEFAULT_SETTINGS, ...userSettings };
   const palette = settings.palette;
-  const usable = tracks.filter((t) => !t.muted && t.notes && t.notes.length);
+  let usable = tracks.filter((t) => !t.muted && t.notes && t.notes.length);
+  const tidyReports = {};
+  if (settings.tidy) {
+    usable = usable.map((t) => {
+      const r = tidyTrack(t.notes);
+      tidyReports[t.id] = r.report;
+      return { ...t, notes: r.notes };
+    }).filter((t) => t.notes.length);
+  }
   if (!usable.length) {
     return { empty: true, message: 'No pitched notes were found. Try singing, humming or playing a melody closer to the microphone.',
       notes: [], tracks: [], removed: [], settings };
@@ -111,7 +121,8 @@ export function arrange(tracks, userSettings = {}) {
   let leadNotes = enforceMonophonic(transformTrack(lead.notes, { transpose: leadT }));
   let snappedLead = 0;
   if (settings.snapToKey) ({ notes: leadNotes, changed: snappedLead } = snapToKey(leadNotes, key));
-  const beatRef = estimateBeat(leadNotes);
+  let beatRef = estimateBeat(leadNotes);
+  if (!beatRef && settings.tidy) beatRef = fallbackBeat(leadNotes);
   weights[lead.id] = 3;
   report.push({ id: lead.id, name: lead.name, role: 'lead', shift: 0, dilate: 1, transpose: leadT,
     snapped: snappedLead, tuningCents: Math.round((lead.tuning ?? 0) * 100), beat: beatRef });
@@ -153,13 +164,18 @@ export function arrange(tracks, userSettings = {}) {
       beat: beatX, judged: best.s });
   });
 
-  // ---- optional rhythmic tightening on the lead's beat grid
-  if (settings.quantize > 0 && beatRef) {
+  // ---- rhythmic tightening on the lead's beat grid: as asked, or lightly for messy takes
+  for (const r of report) r.tidy = tidyReports[r.id] ?? null;
+  if (beatRef) {
     const phase = leadNotes[0]?.start ?? 0;
     for (const r of report) {
-      const q = quantize(perTrack.get(r.id), beatRef / 2, phase, settings.quantize);
+      const auto = settings.quantize === 0 && r.tidy?.messy;
+      const strength = settings.quantize > 0 ? settings.quantize : auto ? 0.5 : 0;
+      if (!strength) continue;
+      const q = quantize(perTrack.get(r.id), beatRef / 2, phase, strength);
       perTrack.set(r.id, q.notes);
       r.quantized = q.changed;
+      r.autoQuantized = auto;
     }
   }
 
@@ -170,7 +186,7 @@ export function arrange(tracks, userSettings = {}) {
   for (const r of report) r.shift += 0.25 - t0;
   all = [...perTrack.values()].flat().sort(byStart);
 
-  const before = arrangementStats(usable.flatMap((t) => t.notes), palette);
+  const before = arrangementStats(tracks.filter((t) => !t.muted).flatMap((t) => t.notes ?? []), palette);
   const resolved = resolveClashes(all, { palette, weights });
   if (!verifyAllowed(resolved.notes, palette)) throw new Error('internal error: guarantee violated');
   const after = arrangementStats(resolved.notes, palette);

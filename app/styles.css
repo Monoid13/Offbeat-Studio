@@ -76,6 +76,9 @@ h3 { font-size: 1rem; margin: 24px 0 8px; }
 .empty { color: var(--muted); text-align: center; padding: 18px 0 6px; margin: 0; }
 .check { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: pointer; }
 .check.small { font-size: .9rem; color: var(--muted); }
+.opts-row { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.t-meta .tag-ok { color: var(--good); }
+.t-meta .tag-warn { color: var(--danger); }
 
 .tracks { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
 .track {

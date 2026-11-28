@@ -53,16 +53,29 @@ async function addTake(name, samples, sr) {
     color: TRACK_COLORS[id % TRACK_COLORS.length],
   };
   state.tracks.push(track);
+  await analyzeTrack(track);
+}
+
+async function analyzeTrack(track) {
+  track.analysis = null;
+  track.error = null;
   markStale();
   renderTracks();
   try {
-    const copy = samples.slice();
-    track.analysis = await call('analyze', { id, samples: copy, sr }, [copy.buffer]);
+    const copy = track.samples.slice();
+    const res = await call('analyze', { id: track.id, samples: copy, sr: track.sr, denoise: $('#opt-denoise').checked }, [copy.buffer]);
+    track.analysis = res.analysis;
+    track.cleaned = res.cleaned;
   } catch (err) {
     track.error = err.message;
   }
   renderTracks();
 }
+
+$('#opt-denoise').addEventListener('change', async () => {
+  stopAll();
+  for (const t of state.tracks) await analyzeTrack(t);
+});
 
 function describeTake(t) {
   if (t.error) return `Could not analyse: ${t.error}`;
@@ -73,7 +86,12 @@ function describeTake(t) {
   const tune = Math.abs(cents) >= 8 ? ` · ${Math.abs(cents)} cents ${cents < 0 ? 'flat' : 'sharp'}` : '';
   const low = Math.min(...a.notes.map((n) => n.midi)), high = Math.max(...a.notes.map((n) => n.midi));
   const nm = (m) => `${NOTE_NAMES[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
-  return `${fmtTime(a.duration)} · ${a.notes.length} notes · ${nm(low)}–${nm(high)}${tune}`;
+  let extra = '';
+  if (a.noise && a.noise.removedDb >= 1.5) {
+    extra += ` · background noise removed (${a.noise.removedDb.toFixed(0)} dB quieter${a.noise.hum ? `, incl. ${a.noise.hum} Hz hum` : ''})`;
+  }
+  if (a.harshNotes) extra += ` · ${a.harshNotes} shouted/rough note${a.harshNotes > 1 ? 's' : ''}`;
+  return `${fmtTime(a.duration)} · ${a.notes.length} notes · ${nm(low)}–${nm(high)}${tune}${extra}`;
 }
 
 function renderTracks() {
@@ -101,6 +119,9 @@ function renderTracks() {
     const mute = $('.t-mute', li);
     mute.checked = t.muted;
     mute.addEventListener('change', () => { t.muted = mute.checked; li.classList.toggle('muted', t.muted); markStale(); });
+    const raw = $('.t-raw', li);
+    raw.checked = !!t.raw;
+    raw.addEventListener('change', () => { t.raw = raw.checked; stopAll(); });
     $('.t-play', li).addEventListener('click', (e) => playTake(t, e.currentTarget));
     $('.t-del', li).addEventListener('click', () => {
       stopAll();
@@ -145,7 +166,7 @@ function playTake(t, button) {
   stopAll();
   if (was) return;
   const src = ctx().createBufferSource();
-  src.buffer = bufferFrom([t.samples], t.sr);
+  src.buffer = bufferFrom([t.raw || !t.cleaned ? t.samples : t.cleaned], t.sr);
   src.connect(ctx().destination);
   src.onended = () => { if (playing?.sources[0] === src) stopAll(); };
   src.start();
@@ -228,7 +249,7 @@ $('#btn-record').addEventListener('click', async () => {
   if ($('#opt-playalong').checked) {
     for (const t of state.tracks.filter((x) => !x.muted)) {
       const s = ctx().createBufferSource();
-      s.buffer = bufferFrom([t.samples], t.sr);
+      s.buffer = bufferFrom([t.cleaned ?? t.samples], t.sr);
       s.connect(ctx().destination);
       s.start();
       along.push(s);
@@ -278,11 +299,12 @@ const settings = () => ({
   allowTranspose: $('#opt-transpose').checked,
   allowDilate: $('#opt-dilate').checked,
   allowShift: $('#opt-shift').checked,
+  tidy: $('#opt-tidy').checked,
 });
 const updatePaletteDesc = () => ($('#palette-desc').textContent = PALETTE_DESC[settings().palette]);
 updatePaletteDesc();
 document.querySelectorAll('input[name="palette"]').forEach((r) => r.addEventListener('change', () => { updatePaletteDesc(); markStale(); }));
-for (const id of ['#opt-key', '#opt-snap', '#opt-quant', '#opt-transpose', '#opt-dilate', '#opt-shift', '#opt-mode']) {
+for (const id of ['#opt-key', '#opt-snap', '#opt-quant', '#opt-transpose', '#opt-dilate', '#opt-shift', '#opt-tidy', '#opt-mode']) {
   $(id).addEventListener('change', markStale);
 }
 $('#opt-reverb').addEventListener('input', (e) => { $('#reverb-val').textContent = `${e.target.value}%`; markStale(); });
@@ -364,7 +386,15 @@ function showResult() {
     if (t.role !== 'lead' && Math.abs(rel) > 0.02) parts.push(`moved ${Math.abs(rel).toFixed(2)} s ${rel > 0 ? 'later' : 'earlier'}`);
     if (Math.abs(t.tuningCents) >= 8) parts.push(`retuned ${Math.abs(t.tuningCents)} cents ${t.tuningCents < 0 ? 'up' : 'down'}`);
     if (t.snapped) parts.push(`${t.snapped} note${t.snapped > 1 ? 's' : ''} moved into the key`);
-    if (t.quantized) parts.push(`${t.quantized} note${t.quantized > 1 ? 's' : ''} tightened to the beat`);
+    const td = t.tidy;
+    if (td) {
+      if (td.messy) parts.push(`sounded messy (${td.why.join(', ')}), so the phrasing was smoothed`);
+      if (td.softened) parts.push(`${td.softened} shouted/rough note${td.softened > 1 ? 's' : ''} softened${$('#opt-mode').value !== 'synth' ? ' and played by the instrument instead' : ''}`);
+      if (td.folded) parts.push(`${td.folded} note${td.folded > 1 ? 's' : ''} moved by an octave into a comfortable range`);
+      if (td.merged) parts.push(`${td.merged} broken-up note${td.merged > 1 ? 's' : ''} joined`);
+      if (td.dropped) parts.push(`${td.dropped} glitch${td.dropped > 1 ? 'es' : ''} removed`);
+    }
+    if (t.quantized) parts.push(`${t.quantized} note${t.quantized > 1 ? 's' : ''} ${t.autoQuantized ? 'gently ' : ''}tightened to the beat`);
     if (t.trimmed) parts.push(`${t.trimmed} shortened`);
     if (t.dropped) parts.push(`${t.dropped} left out`);
     if (parts.length === (t.role === 'lead' ? 1 : 0)) parts.push(t.role === 'lead' ? 'no changes needed' : 'fits as recorded');

@@ -6,3 +6,4 @@ dist/
 .venv/
 *.wav
 *.flac
+*.log

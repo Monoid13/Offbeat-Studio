@@ -204,17 +204,27 @@ export function renderArrangement(arr, options = {}) {
     const buf = new Float32Array(N);
     const src = options.sources?.[id];
     const useVoice = (mode === 'voice' || mode === 'both') && src;
-    if (mode === 'synth' || mode === 'both' || !src) {
+    // Harsh notes (shouts, screams, cracked or very rough notes) are not played from the
+    // recording: the clean instrument plays that note instead, so the result stays pleasant.
+    const synthNotes = mode === 'synth' || !useVoice ? mine
+      : mode === 'both' ? mine : mine.filter((n) => n.harsh);
+    if (synthNotes.length) {
       const sb = new Float32Array(N);
-      for (const n of mine) addSynthNote(sb, sr, n, instFor(id, i));
+      for (const n of synthNotes) addSynthNote(sb, sr, n, instFor(id, i));
       const g = mode === 'both' && useVoice ? 0.4 : 1;
       for (let k = 0; k < N; k++) buf[k] += g * sb[k];
     }
     if (useVoice) {
-      // level-match recordings: every voice at the same loudness
+      // level-match recordings, and compress note-to-note loudness so shouts don't jump out
       const level = rms(src.samples) || 1e-3;
+      const dbs = mine.map((n) => n.db).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+      const medDb = dbs.length ? dbs[dbs.length >> 1] : 0;
       const vb = new Float32Array(N);
-      for (const n of mine) addVoiceNote(vb, sr, { ...n, voiceGain: (0.08 / level) * Math.sqrt(n.vel ?? 1) }, src);
+      for (const n of mine) {
+        if (n.harsh) continue;
+        const comp = Number.isFinite(n.db) ? Math.pow(10, (-0.6 * (n.db - medDb)) / 20) : 1;
+        addVoiceNote(vb, sr, { ...n, voiceGain: (0.08 / level) * Math.sqrt(n.vel ?? 1) * Math.min(2, comp) }, src);
+      }
       for (let k = 0; k < N; k++) buf[k] += vb[k];
     }
     for (let k = 0; k < N; k++) { L[k] += gl * buf[k]; R[k] += gr * buf[k]; }

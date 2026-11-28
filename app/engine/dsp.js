@@ -94,3 +94,20 @@ export function median(arr) {
 
 export const midiToHz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 export const hzToMidi = (f) => 69 + 12 * Math.log2(f / 440);
+
+/** 4th-order Butterworth high-pass (two cascaded biquads). Removes rumble below `fc`. */
+export function highpass(x, sr, fc = 55) {
+  const y = Float32Array.from(x);
+  for (const q of [0.5412, 1.3066]) {
+    const w = (2 * Math.PI * fc) / sr, cw = Math.cos(w), al = Math.sin(w) / (2 * q);
+    const a0 = 1 + al;
+    const b0 = (1 + cw) / 2 / a0, b1 = -(1 + cw) / a0, b2 = b0, a1 = (-2 * cw) / a0, a2 = (1 - al) / a0;
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < y.length; i++) {
+      const v = y[i];
+      const o = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = v; y2 = y1; y1 = o; y[i] = o;
+    }
+  }
+  return y;
+}

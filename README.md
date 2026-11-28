@@ -22,7 +22,30 @@ There's nothing to install. It's plain JavaScript and runs entirely in the brows
 
 ### How it works
 
-1. **Hear the notes.** Each take goes through a YIN pitch tracker (FFT-accelerated, 10 ms frames). The pitch contour is split into notes (start, length, pitch, loudness), and the singer's constant tuning offset is measured and removed.
+0. **Remove background noise** (`engine/denoise.js`). This works even when the noise is somewhat louder than the singer.
+   - **Learn the noise spectrum.** Three estimates are combined:
+     - the quietest level of each frequency over a few seconds (follows changing noise)
+     - a low percentile over the whole take (steady noise and mains hum)
+     - a version smoothed across frequency, so the narrow peaks of a voice aren't mistaken for noise
+   - **Suppress the noise** with a Wiener-style gain.
+   - **Keep only the voice's harmonics.** Once the pitch is known, only energy at f0, 2·f0, 3·f0… is kept during sung notes. This removes noise sitting between the harmonics, and also smooths raspy tone.
+   - **Cut rumble** below 55 Hz (wind, traffic, handling).
+
+   In the tests, white noise 3 dB louder than the voice, or pink noise plus mains hum 6 dB louder, still gives every note exactly right. Without this step, no notes are heard at all.
+1. **Hear the notes** (`engine/pitch.js`). Three methods work together:
+   - **harmonic-sum salience:** adds up the spectrum at each candidate pitch's harmonics, so it is robust to noise
+   - **a Viterbi path:** follows the smoothest likely melody over time
+   - **YIN:** fine-tunes each frame's pitch and decides whether the frame is sung
+
+   The contour is split into notes (start, length, pitch, loudness). Note starts are found on the cleaned voice, and the singer's constant tuning offset is measured and removed.
+1b. **Spot harsh notes and messy takes** (`engine/tidy.js`).
+   - **Harsh notes:** shouted or screamed notes show up as rough tone, an unsteady pitch, or being much louder than the rest of the take. Each note gets a quality score. The tidy step then:
+     - joins notes that were broken into fragments
+     - removes glitches and rough blips
+     - moves screamed notes and wild leaps by whole octaves into a comfortable range (E2–C6)
+     - evens out loudness
+   - **Messy takes:** random-sounding singing (out of key, jumpy, uneven rhythm) gets smoothed phrasing and gentle rhythm tightening.
+   - **Your own voices:** with "your own recordings" chosen, harsh notes are played by the clean instrument instead, so a scream never reaches the output.
 2. **Actions.** None of these change the order of the music or add notes:
 
    | Action | What it does |
@@ -73,8 +96,10 @@ app/
   js/worker.js              runs the engine off the UI thread
   js/roll.js                piano-roll drawing
   engine/                   no dependencies; runs in browser, worker and Node
-    pitch.js                YIN pitch tracking
-    notes.js                note segmentation and tuning
+    denoise.js              background-noise removal
+    pitch.js                noise-robust pitch tracking (harmonic sum + Viterbi + YIN)
+    notes.js                note segmentation, tuning, harsh-note detection
+    tidy.js                 cleanup of shouted / screamed / random singing
     theory.js               keys, scales, interval scores, chord lists
     actions.js              transpose / dilate / shift / snap / quantize
     score.js                harmony, rhythm and tempo scoring
